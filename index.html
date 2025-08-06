@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Real-time Speech Transcription</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          sans-serif;
+        background: linear-gradient(
+          135deg,
+          #1a1a1a 0%,
+          #2d2d2d 50%,
+          #1a1a1a 100%
+        );
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 20px;
+        color: #e0e0e0;
+      }
+
+      .container {
+        max-width: 800px;
+        width: 100%;
+        background: #2a2a2a;
+        border: 1px solid #404040;
+        border-radius: 20px;
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+        padding: 30px;
+        margin-top: 50px;
+      }
+
+      h1 {
+        text-align: center;
+        color: #f5f5f5;
+        margin-bottom: 30px;
+        font-size: 2.5rem;
+        font-weight: 300;
+        text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+      }
+
+      .controls {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        margin-bottom: 30px;
+        gap: 20px;
+      }
+
+      .mic-button {
+        width: 80px;
+        height: 80px;
+        border-radius: 50%;
+        border: 2px solid #606060;
+        background: linear-gradient(135deg, #4a4a4a 0%, #3a3a3a 100%);
+        color: #e0e0e0;
+        font-size: 2rem;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      }
+
+      .mic-button:hover {
+        transform: scale(1.05);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+        border-color: #808080;
+        background: linear-gradient(135deg, #5a5a5a 0%, #4a4a4a 100%);
+      }
+
+      .mic-button.recording {
+        background: linear-gradient(135deg, #404040 0%, #2a2a2a 100%);
+        border-color: #606060;
+        color: #f0f0f0;
+        animation: pulse 1.5s infinite;
+      }
+
+      .mic-button.processing {
+        background: linear-gradient(135deg, #505050 0%, #3a3a3a 100%);
+        border-color: #707070;
+        color: #f0f0f0;
+      }
+
+      @keyframes pulse {
+        0% {
+          transform: scale(1);
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        }
+        50% {
+          transform: scale(1.1);
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+        }
+        100% {
+          transform: scale(1);
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        }
+      }
+
+      .status {
+        font-size: 1.1rem;
+        color: #b0b0b0;
+        text-align: center;
+        margin-bottom: 20px;
+        min-height: 30px;
+      }
+
+      .transcription-area {
+        border: 2px solid #404040;
+        border-radius: 15px;
+        padding: 25px;
+        min-height: 200px;
+        font-size: 1.1rem;
+        line-height: 1.6;
+        color: #e0e0e0;
+        background: #1e1e1e;
+        margin-bottom: 20px;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.3);
+      }
+
+      .transcription-area.empty {
+        color: #808080;
+        font-style: italic;
+      }
+
+      .export-controls {
+        display: flex;
+        justify-content: center;
+        gap: 15px;
+        margin-top: 20px;
+      }
+
+      .export-btn {
+        padding: 12px 24px;
+        background: linear-gradient(135deg, #4a4a4a 0%, #3a3a3a 100%);
+        color: #e0e0e0;
+        border: 2px solid #606060;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 1rem;
+        transition: all 0.3s ease;
+        opacity: 0.5;
+        pointer-events: none;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+      }
+
+      .export-btn.enabled {
+        opacity: 1;
+        pointer-events: all;
+      }
+
+      .export-btn.enabled:hover {
+        background: linear-gradient(135deg, #5a5a5a 0%, #4a4a4a 100%);
+        border-color: #808080;
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      }
+
+      .error-message {
+        background: linear-gradient(135deg, #3a2a2a 0%, #2a1a1a 100%);
+        color: #f0f0f0;
+        border: 1px solid #505050;
+        padding: 15px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+        display: none;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+      }
+
+      @media (max-width: 600px) {
+        .container {
+          margin-top: 20px;
+          padding: 20px;
+        }
+
+        h1 {
+          font-size: 2rem;
+        }
+
+        .mic-button {
+          width: 70px;
+          height: 70px;
+          font-size: 1.8rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🎤 Real-time Transcription</h1>
+
+      <div class="error-message" id="errorMessage"></div>
+
+      <div class="controls">
+        <button class="mic-button" id="micButton">🎤</button>
+      </div>
+
+      <div class="status" id="status">
+        Click the microphone to start recording
+      </div>
+
+      <div class="transcription-area empty" id="transcriptionArea">
+        Your transcription will appear here...
+      </div>
+
+      <div class="export-controls">
+        <button class="export-btn" id="exportBtn">📄 Export as TXT</button>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

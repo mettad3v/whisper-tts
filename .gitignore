@@ -1,0 +1,33 @@
+# Vendor directory
+/vendor/
+
+# Composer files
+composer.lock
+
+# Models directory (large files)
+/models/
+
+# Temporary audio files
+/temp_audio/
+
+# Environment files
+.env
+.env.local
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Log files
+*.log
+whisper.log
+
+# PHP-specific
+*.cache
+cache/

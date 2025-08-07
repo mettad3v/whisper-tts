@@ -177,7 +177,9 @@ class TranscriptionApp {
         if (event.data.type === "audioChunk" && this.isRecording) {
           this.processAudioPCMChunk(event.data.data, event.data.sampleRate);
         } else if (event.data.type === "info") {
-          console.log(`AudioWorklet: Using native sample rate ${event.data.sampleRate}Hz, ${event.data.samplesPerChunk} samples per chunk`);
+          console.log(
+            `AudioWorklet: Using native sample rate ${event.data.sampleRate}Hz, ${event.data.samplesPerChunk} samples per chunk`
+          );
         }
       };
 
@@ -201,7 +203,9 @@ class TranscriptionApp {
     this.actualSampleRate = this.audioContext.sampleRate;
     this.samplesPerChunk = this.CHUNK_DURATION * this.actualSampleRate;
 
-    console.log(`ScriptProcessor: Using native sample rate ${this.actualSampleRate}Hz, ${this.samplesPerChunk} samples per chunk`);
+    console.log(
+      `ScriptProcessor: Using native sample rate ${this.actualSampleRate}Hz, ${this.samplesPerChunk} samples per chunk`
+    );
 
     // Process audio data in real-time
     this.processorNode.onaudioprocess = (audioProcessingEvent) => {
@@ -223,8 +227,6 @@ class TranscriptionApp {
       "Using legacy ScriptProcessor for audio processing (AudioWorklet not available)"
     );
   }
-
-
 
   setupMediaRecorder(stream) {
     // Try different audio formats in order of preference

@@ -9,6 +9,7 @@ composer.lock
 
 # Temporary audio files
 /temp_audio/
+/sessions/
 
 # Environment files
 .env

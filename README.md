@@ -5,12 +5,34 @@ A modern web application for real-time speech-to-text transcription using OpenAI
 ## Features
 
 - 🎤 **Real-time transcription** with 3-second audio chunking
+- 🔊 **Modern AudioWorklet processing** (fallback to ScriptProcessor)
+- 📊 **Raw PCM data processing** bypassing file format limitations
 - 🌙 **Modern dark UI** with responsive design
 - 📱 **Cross-platform support** (desktop and mobile browsers)
 - 📝 **TXT export** functionality
 - 🔄 **Automatic cleanup** of temporary files
 - ⚡ **High performance** using whisper.php with FFI
 - 🛡️ **Comprehensive error handling**
+
+## Technical Architecture
+
+### Audio Processing Pipeline
+
+The application uses a modern **Web Audio API** approach with automatic fallback:
+
+1. **AudioWorklet (Preferred)**: Modern, efficient audio processing in a separate thread
+   - High-performance real-time processing
+   - Lower latency and better resource management
+   - Automatically selected when supported
+2. **ScriptProcessor (Fallback)**: Legacy audio processing for older browsers
+
+   - Broader browser compatibility
+   - Automatic fallback when AudioWorklet is unavailable
+
+3. **Raw PCM Data**: Direct float32 audio samples at 16kHz
+   - Bypasses all file format complications
+   - Direct input to whisper.php (optimal performance)
+   - No MediaRecorder chunk header issues
 
 ## Requirements
 

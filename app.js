@@ -6,6 +6,7 @@ class TranscriptionApp {
     this.allTranscriptions = [];
     this.isRecording = false;
     this.chunkIndex = 0;
+    this.sessionId = null;
 
     this.micButton = document.getElementById("micButton");
     this.status = document.getElementById("status");
@@ -39,7 +40,14 @@ class TranscriptionApp {
       );
     }
 
-    // Check for MediaRecorder API
+    // Check for Web Audio API (primary method)
+    if (!window.AudioContext && !window.webkitAudioContext) {
+      errors.push(
+        "Web Audio API is not supported in your browser. Please update to a newer version."
+      );
+    }
+
+    // Check for MediaRecorder API (legacy fallback)
     if (!window.MediaRecorder) {
       errors.push(
         "MediaRecorder is not supported in your browser. Please update to a newer version."
@@ -97,15 +105,19 @@ class TranscriptionApp {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          sampleRate: 16000, // Whisper.php requirement
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
+          channelCount: 1, // Mono
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
         },
       });
 
-      this.setupMediaRecorder(stream);
-      this.mediaRecorder.start(3000); // 3-second chunks
+      // Generate a unique session ID for this recording session
+      this.sessionId =
+        "session_" + Date.now() + "_" + Math.random().toString(36).substr(2, 9);
+      this.chunkIndex = 0; // Reset chunk counter
+
+      await this.setupWebAudioAPI(stream);
 
       this.isRecording = true;
       this.updateUI("recording");
@@ -114,6 +126,105 @@ class TranscriptionApp {
       this.showError(`Microphone access denied: ${error.message}`);
     }
   }
+
+  async setupWebAudioAPI(stream) {
+    try {
+      // Create audio context with default sample rate (browser will choose optimal rate)
+      // The backend's readAudio() will handle resampling to 16kHz automatically
+      this.audioContext = new (window.AudioContext ||
+        window.webkitAudioContext)();
+
+      // Create source from microphone stream
+      this.sourceNode = this.audioContext.createMediaStreamSource(stream);
+
+      // Try to use modern AudioWorklet, fallback to deprecated ScriptProcessor
+      if (this.audioContext.audioWorklet) {
+        await this.setupAudioWorklet();
+      } else {
+        this.setupScriptProcessor();
+      }
+
+      // Connect the audio processing chain
+      this.sourceNode.connect(this.processorNode);
+      // Note: Not connecting to destination to avoid feedback
+
+      this.stream = stream; // Keep reference for cleanup
+
+      const processorType = this.audioContext.audioWorklet
+        ? "AudioWorklet"
+        : "ScriptProcessor";
+      console.log(
+        `Web Audio API setup complete - using ${processorType} with raw PCM data`
+      );
+    } catch (error) {
+      throw new Error(`Web Audio API setup failed: ${error.message}`);
+    }
+  }
+
+  async setupAudioWorklet() {
+    try {
+      // Load the AudioWorklet processor module
+      await this.audioContext.audioWorklet.addModule("audio-processor.js");
+
+      // Create the AudioWorklet node
+      this.processorNode = new AudioWorkletNode(
+        this.audioContext,
+        "audio-chunk-processor"
+      );
+
+      // Listen for messages from the worklet
+      this.processorNode.port.onmessage = (event) => {
+        if (event.data.type === "audioChunk" && this.isRecording) {
+          this.processAudioPCMChunk(event.data.data, event.data.sampleRate);
+        } else if (event.data.type === "info") {
+          console.log(`AudioWorklet: Using native sample rate ${event.data.sampleRate}Hz, ${event.data.samplesPerChunk} samples per chunk`);
+        }
+      };
+
+      console.log("Using modern AudioWorklet for audio processing");
+    } catch (error) {
+      console.warn(
+        "AudioWorklet failed, falling back to ScriptProcessor:",
+        error
+      );
+      this.setupScriptProcessor();
+    }
+  }
+
+  setupScriptProcessor() {
+    // Fallback to deprecated ScriptProcessor for better browser compatibility
+    this.processorNode = this.audioContext.createScriptProcessor(4096, 1, 1);
+
+    // Audio buffer for accumulating samples
+    this.audioBuffer = [];
+    this.CHUNK_DURATION = 3; // seconds
+    this.actualSampleRate = this.audioContext.sampleRate;
+    this.samplesPerChunk = this.CHUNK_DURATION * this.actualSampleRate;
+
+    console.log(`ScriptProcessor: Using native sample rate ${this.actualSampleRate}Hz, ${this.samplesPerChunk} samples per chunk`);
+
+    // Process audio data in real-time
+    this.processorNode.onaudioprocess = (audioProcessingEvent) => {
+      if (!this.isRecording) return;
+
+      const inputData = audioProcessingEvent.inputBuffer.getChannelData(0);
+
+      // Accumulate audio samples at native sample rate
+      this.audioBuffer.push(...inputData);
+
+      // When we have enough samples for a chunk, process it
+      if (this.audioBuffer.length >= this.samplesPerChunk) {
+        const chunk = this.audioBuffer.splice(0, this.samplesPerChunk);
+        this.processAudioPCMChunk(chunk, this.actualSampleRate);
+      }
+    };
+
+    console.log(
+      "Using legacy ScriptProcessor for audio processing (AudioWorklet not available)"
+    );
+  }
+
+
 
   setupMediaRecorder(stream) {
     // Try different audio formats in order of preference
@@ -160,6 +271,78 @@ class TranscriptionApp {
     };
   }
 
+  async processAudioPCMChunk(pcmData, sampleRate = 16000) {
+    const chunkId = ++this.chunkIndex;
+
+    try {
+      console.log(
+        `Processing PCM chunk ${chunkId} with ${pcmData.length} samples`
+      );
+
+      const formData = new FormData();
+
+      // Convert Float32Array to JSON string for transmission
+      const pcmArray = Array.from(pcmData);
+      const audioData = JSON.stringify(pcmArray);
+
+      formData.append("audioData", audioData);
+      formData.append("chunkId", chunkId);
+      formData.append("sessionId", this.sessionId);
+      formData.append("sampleRate", sampleRate);
+      formData.append("dataType", "pcm");
+
+      // Add timeout for fetch request
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
+
+      const response = await fetch("transcribe.php", {
+        method: "POST",
+        body: formData,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        let errorMessage = `Server error (${response.status})`;
+        try {
+          const errorData = await response.json();
+          if (errorData.error) {
+            errorMessage = errorData.error;
+          }
+        } catch (parseError) {
+          // If JSON parsing fails, use the default error message
+        }
+        throw new Error(errorMessage);
+      }
+
+      const result = await response.json();
+
+      if (result.success && result.transcription) {
+        this.appendTranscription(result.transcription);
+        this.updateStatus(
+          `Chunk ${chunkId} processed • ${result.transcription.slice(0, 30)}...`
+        );
+      } else if (result.error) {
+        throw new Error(result.error);
+      }
+    } catch (error) {
+      console.error(`Error processing PCM chunk ${chunkId}:`, error);
+
+      if (error.name === "AbortError") {
+        this.updateStatus(
+          `Request timeout for chunk ${chunkId}. Please check your connection.`
+        );
+      } else if (error.message.includes("NetworkError")) {
+        this.updateStatus(
+          `Network error for chunk ${chunkId}. Please check your connection.`
+        );
+      } else {
+        this.updateStatus(`Error: ${error.message}`);
+      }
+    }
+  }
+
   async processAudioChunk(audioBlob) {
     this.chunkIndex++;
     const chunkId = this.chunkIndex;
@@ -197,6 +380,7 @@ class TranscriptionApp {
 
       formData.append("audio", audioBlob, `chunk_${chunkId}.${extension}`);
       formData.append("chunkId", chunkId);
+      formData.append("sessionId", this.sessionId);
 
       // Add timeout for fetch request
       const controller = new AbortController();
@@ -269,9 +453,38 @@ class TranscriptionApp {
   }
 
   stopRecording() {
-    if (this.mediaRecorder && this.isRecording) {
+    if (this.isRecording) {
       this.isRecording = false;
-      this.mediaRecorder.stop();
+
+      // Clean up Web Audio API resources
+      if (this.processorNode) {
+        this.sourceNode.disconnect();
+        this.processorNode.disconnect();
+
+        // Send reset command to AudioWorklet if applicable
+        if (this.processorNode.port) {
+          this.processorNode.port.postMessage({ command: "reset" });
+        }
+
+        this.processorNode = null;
+        this.sourceNode = null;
+      }
+
+      // Clean up MediaRecorder (legacy support)
+      if (this.mediaRecorder) {
+        this.mediaRecorder.stop();
+      }
+
+      // Stop microphone stream
+      if (this.stream) {
+        this.stream.getTracks().forEach((track) => track.stop());
+      }
+
+      // Suspend audio context to free resources
+      if (this.audioContext) {
+        this.audioContext.suspend();
+      }
+
       this.updateUI("processing");
       this.updateStatus("Finishing transcription...");
 

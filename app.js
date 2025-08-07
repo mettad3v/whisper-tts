@@ -7,6 +7,7 @@ class TranscriptionApp {
     this.isRecording = false;
     this.chunkIndex = 0;
     this.sessionId = null;
+    this.typingTimeout = null;
 
     this.micButton = document.getElementById("micButton");
     this.status = document.getElementById("status");
@@ -526,6 +527,12 @@ class TranscriptionApp {
   }
 
   clearTranscription() {
+    // Cancel any ongoing typing animation
+    if (this.typingTimeout) {
+      clearTimeout(this.typingTimeout);
+      this.typingTimeout = null;
+    }
+
     this.allTranscriptions = [];
     this.chunkIndex = 0;
     this.transcriptionArea.textContent =
@@ -553,12 +560,55 @@ class TranscriptionApp {
       timestamp: new Date().toISOString(),
     });
 
-    // Update display
-    const fullText = this.allTranscriptions.map((t) => t.text).join(" ");
+    // Get the existing text and new text
+    const existingText = this.allTranscriptions
+      .slice(0, -1)
+      .map((t) => t.text)
+      .join(" ");
+    const newText = text.trim();
 
-    this.transcriptionArea.textContent = fullText;
+    // Start typing animation for the new text
+    this.typeNewText(existingText, newText);
+  }
 
-    // Auto-scroll to bottom
+  async typeNewText(existingText, newText) {
+    // Cancel any existing typing animation
+    if (this.typingTimeout) {
+      clearTimeout(this.typingTimeout);
+    }
+
+    const baseText = existingText ? existingText + " " : "";
+    const fullNewText = newText;
+
+    // Add a subtle typing cursor
+    const cursor = '<span class="typing-cursor">|</span>';
+
+    // Set the base text immediately
+    this.transcriptionArea.innerHTML = baseText;
+
+    // Type character by character for classic typewriter effect
+    for (let i = 0; i <= fullNewText.length; i++) {
+      await new Promise((resolve) => {
+        this.typingTimeout = setTimeout(() => {
+          const partialNewText = fullNewText.substring(0, i);
+          const showCursor = i < fullNewText.length;
+
+          this.transcriptionArea.innerHTML =
+            baseText + partialNewText + (showCursor ? cursor : "");
+
+          // Auto-scroll to bottom during typing
+          this.transcriptionArea.scrollTop =
+            this.transcriptionArea.scrollHeight;
+
+          resolve();
+        }, 25); // 25ms per character for faster typing effect
+      });
+    }
+
+    // Remove cursor and set final text content
+    this.transcriptionArea.innerHTML = baseText + fullNewText;
+
+    // Final scroll to bottom
     this.transcriptionArea.scrollTop = this.transcriptionArea.scrollHeight;
   }
 
